@@ -69,6 +69,15 @@ jobs:
               echo "::endgroup::"
             fi
           done
+      - name: iOS
+        if: runner.os == 'macOS'
+        run: |
+          # Library and test program built for iOS (simulator), with and without Unicode, not run: the simulator takes minutes to
+          # start, and runs the code of macOS without the locales which are not ASCII
+          for Unicode in yes no ; do
+            xcrun -sdk iphonesimulator clang++ -target "$(uname -m)-apple-ios15.0-simulator" -std=c++11 ${CXXFLAGS} $([ "${Unicode}" == "yes" ] && echo -DUNICODE) -DHAVE_GMTIME_R -ISource -o zen_filename_ios_${Unicode} Project/GNU/Library/test/Source/filename.cpp $(ls Source/ZenLib/*.cpp | grep -v HTTP_Client) &
+          done
+          wait %1 && wait %2
 
   Alpine:
     runs-on: ubuntu-latest
@@ -125,8 +134,11 @@ jobs:
           fetch-depth: 1
       - name: Compile
         run: |
+          # Test program with and without Unicode
           Compiler="${ANDROID_NDK_LATEST_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android${{ matrix.api }}-clang++"
-          "${Compiler}" -std=c++11 -O1 -DUNICODE -DHAVE_GMTIME_R -ISource -static-libstdc++ -o zen_filename Project/GNU/Library/test/Source/filename.cpp $(ls Source/ZenLib/*.cpp | grep -v HTTP_Client)
+          for Unicode in yes no ; do
+            "${Compiler}" -std=c++11 -O1 $([ "${Unicode}" == "yes" ] && echo -DUNICODE) -DHAVE_GMTIME_R -ISource -static-libstdc++ -o zen_filename_${Unicode} Project/GNU/Library/test/Source/filename.cpp $(ls Source/ZenLib/*.cpp | grep -v HTTP_Client)
+          done
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -137,7 +149,7 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
-          script: sh Project/GNU/Library/test/filename_android.sh zen_filename
+          script: Status=0 ; for Unicode in yes no ; do echo "Unicode ${Unicode}" ; sh Project/GNU/Library/test/filename_android.sh zen_filename_${Unicode} || Status=1 ; done ; exit ${Status}
 
   Windows:
     strategy:
