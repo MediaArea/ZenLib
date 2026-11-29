@@ -188,10 +188,13 @@ static Ztring From_UTF8(const std::string& Value)
 #if defined(_WIN32) || defined(__STDC_ISO_10646__)
     #define HAVE_ENCODE_REFERENCE
 
-// Other names for the multibyte encodings: Japanese (EUC-JP, cp932 where the second byte of this character is "\"), also in GB18030
+// Other names for the multibyte encodings: Japanese (EUC-JP, cp932 where the second byte of this character is "\", also followed by
+// the first byte of the same character, and where the second byte of the next one is also a first byte), also in GB18030
 static const char* const Names_Multibyte[]=
 {
     "\xE8\xA1\xA8",
+    "\xE8\xA1\xA8\xE8\xA1\xA8",
+    "\xE5\xB0\x81",
     "\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88",
 };
 static const size_t Names_Multibyte_Size=sizeof(Names_Multibyte)/sizeof(*Names_Multibyte);
@@ -961,6 +964,9 @@ int main(int argc, char* argv[])
                 Check(FileName::FullName_Get(Path)==Ztring("c_\x83\x5F.ext") && FileName::FullName_RFind(Path, '_')==8, "FileName::FullName_Get(), bytes of the code page", "wrong name or position");
                 Check(FileName::FolderName_Get(Path)==Ztring("b_\x95\x5C") && FileName::FolderName_Get(Path, 1)==Ztring("a") && FileName::FolderPath_Get(Path, 1)==Ztring("a") && FileName::FromFolder_Get(Path, "new", 1)==Ztring("a\\new"), "FileName::FolderName_Get(), bytes of the code page", "wrong names");
                 Check(FileName::Absolute_Get("C:\\\x95\x5C\\..\\a")==Ztring("C:\\a"), "FileName::Absolute_Get(), bytes of the code page", "wrong name");
+                Ztring Path_Twice("a\\\x95\x95\\\x95\x5C\x95\x5C\\\x95\x95"); // A second byte which is also a first byte before "\", a second byte "\" before a first byte
+                Check(FileName::FullName_Get(Path_Twice)==Ztring("\x95\x95") && FileName::Path_Get(Path_Twice)==Ztring("a\\\x95\x95\\\x95\x5C\x95\x5C"), "FileName::FullName_Get(), bytes of the code page with second bytes which are also first bytes", "wrong name or path");
+                Check(FileName::FolderName_Get(Path_Twice)==Ztring("\x95\x5C\x95\x5C") && FileName::FolderName_Get(Path_Twice, 1)==Ztring("\x95\x95") && FileName::FolderPath_Get(Path_Twice, 1)==Ztring("a\\\x95\x95"), "FileName::FolderName_Get(), bytes of the code page with second bytes which are also first bytes", "wrong names");
             }
         #endif
         Check(!File::Exists(Ztring()), "File::Exists() without name", "found");
