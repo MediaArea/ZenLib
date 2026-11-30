@@ -179,8 +179,6 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 100M
-      CCACHE_DEBUG: 1
-      CCACHE_DEBUGDIR: ${{ github.workspace }}/ccache-debug
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -205,15 +203,8 @@ jobs:
             ls Project/GNU/Library/test/Source/filename.cpp Source/ZenLib/*.cpp | grep -v HTTP_Client \
               | xargs -P4 -n1 bash -c 'ccache "${Compiler}" ${Flags} -c -o ${Output}/$(echo "${0%.cpp}" | tr / _).o "$0"'
             "${Compiler}" -static-libstdc++ -o zen_filename_${Unicode} ${Output}/*.o
-            ls -la --time-style=full-iso "${Compiler}" $(dirname "${Compiler}")/clang++ $(dirname "${Compiler}")/clang $(readlink -f $(dirname "${Compiler}")/clang)
           done
           ccache --show-stats
-      - name: Debug artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ccache-debug-android-${{ matrix.api }}-${{ github.run_attempt }}
-          path: ccache-debug
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -409,8 +400,8 @@ jobs:
           }
           ccache --show-stats
 
-  # Compilers of the MSYS2 environment (32-bit and 64-bit), compiler cache without the precompiled headers (different at each build with
-  # the compilers of Windows, they are in the Unix jobs)
+  # Compilers of the MSYS2 environment (32-bit and 64-bit), compiler cache without the precompiled headers (GCC of
+  # Windows creates a different one at each build, they are tested in the Unix jobs)
   MinGW:
     runs-on: windows-latest
     strategy:
@@ -430,8 +421,6 @@ jobs:
       CCACHE_MAXSIZE: 100M
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
-      CCACHE_DEBUG: 1
-      CCACHE_DEBUGDIR: ${{ github.workspace }}/ccache-debug
     steps:
       - name: Checkout ZenLib
         uses: actions/checkout@v6
@@ -454,9 +443,3 @@ jobs:
           cmake -S Project/CMake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           make -C build -j4
           ccache --show-stats
-      - name: Debug artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ccache-debug-mingw-${{ matrix.platform }}-${{ github.run_attempt }}
-          path: ccache-debug
