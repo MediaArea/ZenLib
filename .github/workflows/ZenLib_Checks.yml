@@ -48,6 +48,7 @@ jobs:
       CCACHE_MAXSIZE: 100M
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime # Precompiled headers of CMake
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -90,33 +91,51 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           # Library and test program built for iOS (simulator), with and without Unicode, not run: the simulator takes minutes to
-          # start, and runs the code of macOS without the locales which are not ASCII
+          # start, and runs the code of macOS without the locales which are not ASCII; one compilation per call for the compiler cache (objects
+          # named from the paths, filename.cpp and FileName.cpp in a file system not case sensitive)
+          export Compiler=$(xcrun -sdk iphonesimulator -f clang++)
+          Target="-target $(uname -m)-apple-ios15.0-simulator -isysroot $(xcrun -sdk iphonesimulator --show-sdk-path)"
           for Unicode in yes no ; do
-            xcrun -sdk iphonesimulator clang++ -target "$(uname -m)-apple-ios15.0-simulator" -std=c++11 ${CXXFLAGS} $([ "${Unicode}" == "yes" ] && echo -DUNICODE) -DHAVE_GMTIME_R -ISource -o zen_filename_ios_${Unicode} Project/GNU/Library/test/Source/filename.cpp $(ls Source/ZenLib/*.cpp | grep -v HTTP_Client) &
+            export Flags="${Target} -std=c++11 ${CXXFLAGS} $([ "${Unicode}" == "yes" ] && echo -DUNICODE) -DHAVE_GMTIME_R -ISource" Output=build_ios_${Unicode}
+            mkdir -p ${Output}
+            ls Project/GNU/Library/test/Source/filename.cpp Source/ZenLib/*.cpp | grep -v HTTP_Client \
+              | xargs -P4 -n1 bash -c 'ccache "${Compiler}" ${Flags} -c -o ${Output}/$(echo "${0%.cpp}" | tr / _).o "$0"'
+            "${Compiler}" ${Target} -o zen_filename_ios_${Unicode} ${Output}/*.o
           done
-          wait %1 && wait %2
+          ccache --show-stats
 
   Alpine:
     runs-on: ubuntu-latest
     container: alpine:latest
     env:
       CXXFLAGS: -O0
+      CCACHE_MAXSIZE: 100M
+      CC: ccache cc
+      CXX: ccache c++
     steps:
       - name: OS packets
-        run: apk add --no-cache autoconf automake bash build-base git libtool
+        run: apk add --no-cache autoconf automake bash build-base ccache git libtool tar zstd # tar and zstd for the cache
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+      - name: Compiler cache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-alpine-${{ github.sha }}
+          restore-keys: ccache-alpine-
       - name: Check
         run: |
           git config --global --add safe.directory "${PWD}" # For git clean, the container user is not the owner of the checkout
+          export CCACHE_DIR="${PWD}/.ccache" # In the directory of the cache action, the path of the runner is not the one of the container
           for Unicode in yes no ; do
             echo "::group::Unicode ${Unicode}"
             ( cd Project/GNU/Library && autoreconf -if && ./configure --enable-silent-rules --enable-unicode=${Unicode} && make -j4 && make check )
-            git clean -fdxq -e 'build_*' # Also the objects next to the sources
+            git clean -fdxq -e 'build_*' -e .ccache # Also the objects next to the sources
             echo "::endgroup::"
           done
+          ccache --show-stats
 
   FreeBSD:
     runs-on: ubuntu-latest
@@ -125,17 +144,26 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+      - name: Compiler cache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-freebsd-${{ github.sha }}
+          restore-keys: ccache-freebsd-
       - name: Check
         uses: vmactions/freebsd-vm@v1
         with:
           usesh: true
-          prepare: pkg install -y autoconf automake bash gmake libtool
+          prepare: pkg install -y autoconf automake bash ccache gmake libtool
           run: |
             set -e
+            # compiler cache in the directory synchronized with the runner
+            export CCACHE_DIR="${PWD}/.ccache" CCACHE_MAXSIZE=100M CC="ccache cc" CXX="ccache c++"
             for Unicode in yes no ; do
               echo "Unicode ${Unicode}"
               ( cd Project/GNU/Library && autoreconf -if && ./configure --enable-silent-rules --enable-unicode=${Unicode} CXXFLAGS=-O0 && gmake -j4 && gmake check && gmake distclean )
             done
+            ccache --show-stats
 
   Android:
     strategy:
@@ -144,18 +172,34 @@ jobs:
       fail-fast: false
     name: Android (API ${{ matrix.api }})
     runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 100M
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+      - name: Compiler cache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-android-${{ matrix.api }}-${{ github.sha }}
+          restore-keys: ccache-android-${{ matrix.api }}-
       - name: Compile
         run: |
-          # Test program with and without Unicode
-          Compiler="${ANDROID_NDK_LATEST_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android${{ matrix.api }}-clang++"
+          sudo apt-get update -y
+          sudo apt-get install -y ccache
+          # Test program with and without Unicode, one compilation per call for the compiler cache
+          export Compiler="${ANDROID_NDK_LATEST_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android${{ matrix.api }}-clang++"
           for Unicode in yes no ; do
-            "${Compiler}" -std=c++11 -O1 $([ "${Unicode}" == "yes" ] && echo -DUNICODE) -DHAVE_GMTIME_R -ISource -static-libstdc++ -o zen_filename_${Unicode} Project/GNU/Library/test/Source/filename.cpp $(ls Source/ZenLib/*.cpp | grep -v HTTP_Client)
+            export Flags="-std=c++11 -O1 $([ "${Unicode}" == "yes" ] && echo -DUNICODE) -DHAVE_GMTIME_R -ISource" Output=build_android_${Unicode}
+            mkdir -p ${Output}
+            ls Project/GNU/Library/test/Source/filename.cpp Source/ZenLib/*.cpp | grep -v HTTP_Client \
+              | xargs -P4 -n1 bash -c 'ccache "${Compiler}" ${Flags} -c -o ${Output}/$(echo "${0%.cpp}" | tr / _).o "$0"'
+            "${Compiler}" -static-libstdc++ -o zen_filename_${Unicode} ${Output}/*.o
           done
+          ccache --show-stats
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -174,9 +218,11 @@ jobs:
         include:
           - architecture: Win32
             vcvarsall: x86
+            ccache: true
           - architecture: x64
             vcvarsall: x64
           - architecture: ARM64
+            ccache: true
           # Functions of the UWP API (WinRT for the files, which works without package except FutureAccessList), not in a solution
           - name: UWP (x64)
             architecture: x64
@@ -199,9 +245,45 @@ jobs:
         uses: microsoft/setup-msbuild@v3
         with:
           msbuild-architecture: x64
+      - name: MSVC environment
+        if: ${{ matrix.ccache }}
+        uses: ./ZenLib/.github/actions/setup-msvc
+        with:
+          arch: ${{ matrix.vcvarsall }}
+      - name: Compiler cache
+        if: ${{ matrix.ccache }}
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: msbuild-${{ matrix.architecture }}
+          max-size: 300M
+      - name: Compiler cache for MSBuild
+        if: ${{ matrix.ccache }}
+        shell: bash
+        run: |
+          # ccache with the name of the compiler (it runs the one of the MSVC environment), one compilation per call, without the precompiled
+          # headers and with the debug information in the objects (both not supported by ccache, the precompiled headers are in the x64 job)
+          mkdir -p "${RUNNER_TEMP}/ccache"
+          cp "$(which ccache)" "${RUNNER_TEMP}/ccache/cl.exe"
+          cat > "${RUNNER_TEMP}/ccache/ccache.props" << 'EOF'
+          <Project>
+            <ItemDefinitionGroup>
+              <ClCompile>
+                <PrecompiledHeader>NotUsing</PrecompiledHeader>
+                <DebugInformationFormat Condition="'%(ClCompile.DebugInformationFormat)' != 'None'">OldStyle</DebugInformationFormat>
+              </ClCompile>
+            </ItemDefinitionGroup>
+          </Project>
+          EOF
+          Directory=$(cygpath -m "${RUNNER_TEMP}/ccache")
+          echo "CCACHE_DEPEND=1" >> "${GITHUB_ENV}" # Without a run of the preprocessor (warnings about the bytes of the sources which are not UTF-8)
+          echo "MSBUILD_CCACHE=-p:CLToolPath=${Directory} -p:CLToolExe=cl.exe -p:UseMultiToolTask=true -p:TrackFileAccess=false -p:ForceImportAfterCppTargets=${Directory}/ccache.props" >> "${GITHUB_ENV}"
       - name: Build
         if: ${{ !matrix.uwp }}
-        run: MSBuild.exe -p:Configuration=Release -p:Platform=${{ matrix.architecture }} ZenLib/Project/MSVC2026/ZenLib_MSVC.slnx -verbosity:quiet -warnaserror
+        run: MSBuild.exe -p:Configuration=Release -p:Platform=${{ matrix.architecture }} ZenLib/Project/MSVC2026/ZenLib_MSVC.slnx -verbosity:quiet -warnaserror ${MSBUILD_CCACHE}
+      - name: Compiler cache statistics
+        if: ${{ matrix.ccache }}
+        shell: bash
+        run: ccache --show-stats
       - name: Compile test
         if: matrix.vcvarsall
         shell: cmd
@@ -329,9 +411,17 @@ jobs:
       GENERATOR: "Unix Makefiles"
       CONFIGURATION: "Release"
       CXXFLAGS: -Werror
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime # Precompiled headers
     steps:
       - name: Checkout ZenLib
         uses: actions/checkout@v6
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: mingw-${{ matrix.platform }}
+          max-size: 100M
       - name: Setup MSYS2 environment
         uses: msys2/setup-msys2@v2
         with:
@@ -345,4 +435,6 @@ jobs:
           cmake -S Project/CMake -B build -G "$GENERATOR" -DCMAKE_BUILD_TYPE=$CONFIGURATION
       - name: Build project using make
         shell: bash
-        run: make -C build -j4
+        run: |
+          make -C build -j4
+          ccache --show-stats
