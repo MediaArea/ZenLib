@@ -179,6 +179,8 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 100M
+      CCACHE_DEBUG: 1
+      CCACHE_DEBUGDIR: ${{ github.workspace }}/ccache-debug
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -203,8 +205,15 @@ jobs:
             ls Project/GNU/Library/test/Source/filename.cpp Source/ZenLib/*.cpp | grep -v HTTP_Client \
               | xargs -P4 -n1 bash -c 'ccache "${Compiler}" ${Flags} -c -o ${Output}/$(echo "${0%.cpp}" | tr / _).o "$0"'
             "${Compiler}" -static-libstdc++ -o zen_filename_${Unicode} ${Output}/*.o
+            ls -la --time-style=full-iso "${Compiler}" $(dirname "${Compiler}")/clang++ $(dirname "${Compiler}")/clang $(readlink -f $(dirname "${Compiler}")/clang)
           done
           ccache --show-stats
+      - name: Debug artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccache-debug-android-${{ matrix.api }}-${{ github.run_attempt }}
+          path: ccache-debug
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -400,6 +409,8 @@ jobs:
           }
           ccache --show-stats
 
+  # Compilers of the MSYS2 environment (32-bit and 64-bit), compiler cache without the precompiled headers (different at each build with
+  # the compilers of Windows, they are in the Unix jobs)
   MinGW:
     runs-on: windows-latest
     strategy:
@@ -410,34 +421,42 @@ jobs:
           - platform: x64
             msystem: UCRT64
       fail-fast: false
+    defaults:
+      run:
+        shell: msys2 {0}
     env:
-      GENERATOR: "Unix Makefiles"
-      CONFIGURATION: "Release"
       CXXFLAGS: -Werror
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 100M
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
-      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime # Precompiled headers
+      CCACHE_DEBUG: 1
+      CCACHE_DEBUGDIR: ${{ github.workspace }}/ccache-debug
     steps:
       - name: Checkout ZenLib
         uses: actions/checkout@v6
-      - name: Compiler cache
-        uses: hendrikmuhs/ccache-action@v1.2.24
-        with:
-          key: mingw-${{ matrix.platform }}
-          max-size: 100M
       - name: Setup MSYS2 environment
         uses: msys2/setup-msys2@v2
         with:
           release: false
           msystem: ${{ matrix.msystem }}
-          install: make
-      - name: Configure CMake project
-        shell: bash
+          install: ccache make
+          pacboy: cmake:p gcc:p
+      - name: Compiler cache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-mingw-${{ matrix.platform }}-${{ github.sha }}
+          restore-keys: ccache-mingw-${{ matrix.platform }}-
+      - name: Build
         run: |
-          # Set the build configuration flag for CMake
-          cmake -S Project/CMake -B build -G "$GENERATOR" -DCMAKE_BUILD_TYPE=$CONFIGURATION
-      - name: Build project using make
-        shell: bash
-        run: |
+          ccache --zero-stats # Statistics of this run only (they are in the cache with the ones of the previous runs)
+          cmake -S Project/CMake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           make -C build -j4
           ccache --show-stats
+      - name: Debug artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccache-debug-mingw-${{ matrix.platform }}-${{ github.run_attempt }}
+          path: ccache-debug
