@@ -3227,13 +3227,10 @@ Ztring &Ztring::TrimLeft(Char ToTrim)
 // Remove trailing whitespaces from a string
 Ztring &Ztring::TrimRight(Char ToTrim)
 {
-    if (size()==0)
-        return *this;
-
-    size_type Last=size()-1;
-    while (Last!=(size_type)-1 && operator[](Last)==ToTrim)
-        Last--;
-    assign (c_str(), Last+1);
+    size_type Size=size();
+    while (Size && operator[](Size-1)==ToTrim)
+        Size--;
+    resize(Size);
     return *this;
 }
 
