@@ -73,6 +73,7 @@ jobs:
           restore-keys: ccache-${{ matrix.os }}-${{ matrix.name }}-
       - name: Check
         run: |
+          ccache --zero-stats # Statistics of this run only (they are in the cache with the ones of the previous runs)
           for Unicode in ${{ matrix.unicode }} ; do
             echo "::group::Autotools, Unicode ${Unicode}"
             ( cd Project/GNU/Library && autoreconf -if && ./configure --enable-silent-rules --enable-unicode=${Unicode} CC="ccache cc" CXX="ccache c++" && make -j4 && make check )
@@ -93,6 +94,7 @@ jobs:
           # Library and test program built for iOS (simulator), with and without Unicode, not run: the simulator takes minutes to
           # start, and runs the code of macOS without the locales which are not ASCII; one compilation per call for the compiler cache (objects
           # named from the paths, filename.cpp and FileName.cpp in a file system not case sensitive)
+          ccache --zero-stats
           export Compiler=$(xcrun -sdk iphonesimulator -f clang++)
           Target="-target $(uname -m)-apple-ios15.0-simulator -isysroot $(xcrun -sdk iphonesimulator --show-sdk-path)"
           for Unicode in yes no ; do
@@ -129,6 +131,7 @@ jobs:
         run: |
           git config --global --add safe.directory "${PWD}" # For git clean, the container user is not the owner of the checkout
           export CCACHE_DIR="${PWD}/.ccache" # In the directory of the cache action, the path of the runner is not the one of the container
+          ccache --zero-stats # Statistics of this run only (they are in the cache with the ones of the previous runs)
           for Unicode in yes no ; do
             echo "::group::Unicode ${Unicode}"
             ( cd Project/GNU/Library && autoreconf -if && ./configure --enable-silent-rules --enable-unicode=${Unicode} && make -j4 && make check )
@@ -159,6 +162,7 @@ jobs:
             set -e
             # compiler cache in the directory synchronized with the runner
             export CCACHE_DIR="${PWD}/.ccache" CCACHE_MAXSIZE=100M CC="ccache cc" CXX="ccache c++"
+            ccache --zero-stats # Statistics of this run only (they are in the cache with the ones of the previous runs)
             for Unicode in yes no ; do
               echo "Unicode ${Unicode}"
               ( cd Project/GNU/Library && autoreconf -if && ./configure --enable-silent-rules --enable-unicode=${Unicode} CXXFLAGS=-O0 && gmake -j4 && gmake check && gmake distclean )
@@ -190,6 +194,7 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ccache
+          ccache --zero-stats # Statistics of this run only (they are in the cache with the ones of the previous runs)
           # Test program with and without Unicode, one compilation per call for the compiler cache
           export Compiler="${ANDROID_NDK_LATEST_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android${{ matrix.api }}-clang++"
           for Unicode in yes no ; do
