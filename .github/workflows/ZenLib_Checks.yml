@@ -29,7 +29,7 @@ jobs:
             no_cmake: true
           # Code of macOS and FreeBSD for the encodings of the locales (iconv) and the network volumes (names of another encoding
           # can't be created on macOS)
-          - name: Sanitizers, iconv and file names of macOS
+          - name: Sanitizers with iconv and file names of macOS
             os: ubuntu-latest
             unicode: 'yes no'
             CXXFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -DZENLIB_ICONV -DZENLIB_FILENAME_UTF8
@@ -44,22 +44,38 @@ jobs:
     env:
       CXXFLAGS: ${{ matrix.CXXFLAGS || '-O0 -Wall -Wextra -Werror' }}
       LDFLAGS: ${{ matrix.LDFLAGS }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 100M
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
       - name: OS packets
-        if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_REQUIRE_TAP_TRUST: 1 # Prevent Homebrew third-party trust warnings due to GitHub's pre-installed taps
-        run: brew install automake libtool
+        run: |
+          if [ "$RUNNER_OS" == "Linux" ]; then
+            sudo apt-get update -y
+            sudo apt-get install -y ccache
+          fi
+          if [ "$RUNNER_OS" == "macOS" ]; then
+            brew install automake ccache libtool
+          fi
+      - name: Compiler cache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.os }}-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.os }}-${{ matrix.name }}-
       - name: Check
         run: |
           for Unicode in ${{ matrix.unicode }} ; do
             echo "::group::Autotools, Unicode ${Unicode}"
-            ( cd Project/GNU/Library && autoreconf -if && ./configure --enable-silent-rules --enable-unicode=${Unicode} && make -j4 && make check )
-            git clean -fdxq -e 'build_*' # Also the objects next to the sources
+            ( cd Project/GNU/Library && autoreconf -if && ./configure --enable-silent-rules --enable-unicode=${Unicode} CC="ccache cc" CXX="ccache c++" && make -j4 && make check )
+            git clean -fdxq -e 'build_*' -e .ccache # Also the objects next to the sources
             echo "::endgroup::"
             if [ -z "${{ matrix.no_cmake }}" ] ; then
               echo "::group::CMake, Unicode ${Unicode}"
@@ -69,6 +85,7 @@ jobs:
               echo "::endgroup::"
             fi
           done
+          ccache --show-stats
       - name: iOS
         if: runner.os == 'macOS'
         run: |
@@ -269,21 +286,34 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       CXXFLAGS: /WX
+      # Ninja for the compiler cache (not used with the Visual Studio generators), without the precompiled headers (MSVC ones
+      # not supported by ccache, they are in the Windows jobs)
+      CMAKE_GENERATOR: Ninja
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - name: Checkout ZenLib
         uses: actions/checkout@v6
+      - name: MSVC environment
+        uses: ./.github/actions/setup-msvc
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: cmake-${{ matrix.runner }}
+          max-size: 100M
       - name: Build
         run: |
           foreach ($Unicode in 'ON', 'OFF') {
             Write-Host "::group::Unicode $Unicode"
-            cmake -S Project/CMake -B build_$Unicode -DCMAKE_BUILD_TYPE=Release -DBUILD_ZENLIB_TESTS=ON -DENABLE_UNICODE=$Unicode
+            cmake -S Project/CMake -B build_$Unicode -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DBUILD_ZENLIB_TESTS=ON -DENABLE_UNICODE=$Unicode
             if ($LASTEXITCODE) { exit 1 }
-            cmake --build build_$Unicode --config Release
+            cmake --build build_$Unicode -j4
             if ($LASTEXITCODE) { exit 1 }
             ctest --test-dir build_$Unicode -C Release --output-on-failure
             if ($LASTEXITCODE) { exit 1 }
             Write-Host "::endgroup::"
           }
+          ccache --show-stats
 
   MinGW:
     runs-on: windows-latest
