@@ -2125,7 +2125,7 @@ Ztring& Ztring::Date_From_Seconds_1970 (const int64s Value)
     }
     Ztring DateT;
     Ztring Date=__T("UTC ");
-    Date+=Ztring::ToZtring((Gmt->tm_year+1900));
+    Date+=Ztring::ToZtring(((int64s)Gmt->tm_year)+1900);
     Date+=__T("-");
     DateT.From_Number(Gmt->tm_mon+1); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt->tm_mon+1);}
     Date+=DateT;

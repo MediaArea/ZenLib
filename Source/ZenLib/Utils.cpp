@@ -935,6 +935,10 @@ void   int64u_int32u (int64u BigInt, int32u &High, int32u &Low)
 // Floats and ints
 int32s float32_int32s (float32 F, bool Rounded)
 {
+    //Not a number
+    if (std::isnan(F))
+        return 0;
+
     //Out of boundaries
     if (F>=(float32)std::numeric_limits<int32s>::max())
         return std::numeric_limits<int32s>::max();
@@ -954,6 +958,10 @@ int32s float32_int32s (float32 F, bool Rounded)
 
 int64s float32_int64s (float32 F, bool Rounded)
 {
+    //Not a number
+    if (std::isnan(F))
+        return 0;
+
     //Out of boundaries
     if (F>=(float32)std::numeric_limits<int64s>::max())
         return std::numeric_limits<int64s>::max();
@@ -973,6 +981,10 @@ int64s float32_int64s (float32 F, bool Rounded)
 
 int32s float64_int32s (float64 F, bool Rounded)
 {
+    //Not a number
+    if (std::isnan(F))
+        return 0;
+
     //Out of boundaries
     if (F>=(float64)std::numeric_limits<int32s>::max())
         return std::numeric_limits<int32s>::max();
@@ -992,6 +1004,10 @@ int32s float64_int32s (float64 F, bool Rounded)
 
 int64s float64_int64s (float64 F, bool Rounded)
 {
+    //Not a number
+    if (std::isnan(F))
+        return 0;
+
     //Out of boundaries
     if (F>=(float64)std::numeric_limits<int64s>::max())
         return std::numeric_limits<int64s>::max();
