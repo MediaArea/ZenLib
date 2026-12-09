@@ -1412,6 +1412,38 @@ struct File_Name_Less
         return CompareStringOrdinal(A.c_str(), (int)A.size(), B.c_str(), (int)B.size(), TRUE)==CSTR_LESS_THAN;
     }
 };
+
+//---------------------------------------------------------------------------
+//The file of a name not in the listing of its directory surely does not exist. Not for a name Windows or the file system may find under
+//another form: non-ASCII (Unicode normalization or case, name in the code page), a trailing dot or space, a device name (e.g. NUL)
+static bool Sizes_Get_IsNotFound(const std::wstring& Name)
+{
+    if (Name.empty() || Name[Name.size()-1]==L'.' || Name[Name.size()-1]==L' ')
+        return false;
+    for (size_t Pos=0; Pos<Name.size(); Pos++)
+        if (Name[Pos]<0x20 || Name[Pos]>=0x7F)
+            return false;
+    size_t Base_Size=Name.find(L'.');
+    if (Base_Size==std::wstring::npos)
+        Base_Size=Name.size();
+    while (Base_Size && Name[Base_Size-1]==L' ')
+        Base_Size--;
+    static const wchar_t* const Devices[]={L"CON", L"PRN", L"AUX", L"NUL", L"CONIN$", L"CONOUT$", L"COM", L"LPT"};
+    for (size_t Pos=0; Pos<sizeof(Devices)/sizeof(*Devices); Pos++)
+    {
+        size_t Device_Size=wcslen(Devices[Pos]);
+        if (Pos>=6) //COM and LPT with a digit
+        {
+            if (Base_Size!=Device_Size+1 || Name[Device_Size]<L'0' || Name[Device_Size]>L'9')
+                continue;
+        }
+        else if (Base_Size!=Device_Size)
+            continue;
+        if (CompareStringOrdinal(Name.c_str(), (int)Device_Size, Devices[Pos], (int)Device_Size, TRUE)==CSTR_EQUAL)
+            return false;
+    }
+    return true;
+}
 #endif
 
 #if !defined(ZENLIB_USEWX) && defined(ZENLIB_STANDARD) && !defined(WINDOWS)
@@ -1497,9 +1529,11 @@ static bool Sizes_Get_IsNotListed(int Directory, const std::vector<std::string>&
 #endif
 
 //---------------------------------------------------------------------------
-std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names)
+std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names, std::vector<bool>* NotFound)
 {
     std::vector<int64u> Sizes;
+    if (NotFound)
+        NotFound->assign(File_Names.size(), false);
     if (File_Names.empty())
         return Sizes;
     Sizes.reserve(File_Names.size());
@@ -1581,7 +1615,14 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names)
                         continue;
                     }
                     std::map<std::wstring, int64u, File_Name_Less>::iterator Item=Listed.find(Names_Listed[Pos]);
-                    Sizes.push_back(Item==Listed.end()?0:Item->second);
+                    if (Item==Listed.end())
+                    {
+                        Sizes.push_back(0);
+                        if (NotFound)
+                            (*NotFound)[Pos]=Sizes_Get_IsNotFound(Names[Pos].substr(Name_Pos));
+                    }
+                    else
+                        Sizes.push_back(Item->second);
                 }
                 return Sizes;
             }
@@ -1653,6 +1694,8 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names)
                 if (Listed_IsValid && Sizes_Get_IsNotListed(Directory, Listed, Listed_Lower, Listed_Case, Name.c_str()+Name_Pos))
                 {
                     Sizes.push_back(0);
+                    if (NotFound)
+                        (*NotFound)[Pos]=true;
                     continue;
                 }
                 Result=fstatat(Directory, Name.c_str()+Name_Pos, &Stat, 0);
@@ -1662,7 +1705,11 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names)
             if (Result && errno==EOVERFLOW)
                 Sizes.push_back(Size_Get(File_Names[Pos])); //Status not representable (e.g. 32-bit time or size), size from the file
             else
+            {
+                if (NotFound && Result && (errno==ENOENT || errno==ENOTDIR))
+                    (*NotFound)[Pos]=true;
                 Sizes.push_back((!Result && S_ISREG(Stat.st_mode))?((int64u)Stat.st_size):0);
+            }
         }
         if (Directory!=-1)
             close(Directory);
