@@ -33,6 +33,9 @@
             #include <fcntl.h>
             #include <cerrno>
             #include <cstdlib>
+            #include <cstring>
+            #include <dirent.h>
+            #include <algorithm>
             #ifndef O_DIRECTORY
                 #define O_DIRECTORY 0
             #endif
@@ -1411,6 +1414,88 @@ struct File_Name_Less
 };
 #endif
 
+#if !defined(ZENLIB_USEWX) && defined(ZENLIB_STANDARD) && !defined(WINDOWS)
+//---------------------------------------------------------------------------
+//ASCII lower case of a name
+static std::string Sizes_Get_Lower(const std::string& Name)
+{
+    std::string Lower(Name);
+    for (size_t Pos=0; Pos<Lower.size(); Pos++)
+        if (Lower[Pos]>='A' && Lower[Pos]<='Z')
+            Lower[Pos]+='a'-'A';
+    return Lower;
+}
+
+//---------------------------------------------------------------------------
+//The file of a name in the directory surely does not exist as it is not in the sorted listing of the directory (only ASCII names, as a file
+//system may find a name under another form with Unicode normalization or case folding). Not for a name the file system may find under another
+//form: non-ASCII, characters mapped by some file systems (e.g. CIFS, WSL drives), a short name with a tilde (FAT, NTFS), a trailing dot or space
+//(removed by Windows file systems), a sub-directory; the case of the names is ignored if the directory ignores it
+static bool Sizes_Get_IsNotListed(int Directory, const std::vector<std::string>& Listed, std::vector<std::string>& Listed_Lower, int& Listed_Case, const char* Name)
+{
+    size_t Name_Size=strlen(Name);
+    if (!Name_Size || Name[Name_Size-1]=='.' || Name[Name_Size-1]==' ')
+        return false;
+    for (size_t Pos=0; Pos<Name_Size; Pos++)
+    {
+        unsigned char Value=(unsigned char)Name[Pos];
+        if (Value<0x20 || Value>=0x7F || strchr("/\\:*?\"<>|~", Value))
+            return false;
+    }
+    if (std::binary_search(Listed.begin(), Listed.end(), std::string(Name, Name_Size)))
+        return false;
+
+    //Case of the names in the directory, from a listed name with its letters in the other case
+    if (Listed_Case==-1)
+    {
+        Listed_Case=2;
+        for (size_t Pos=0; Pos<Listed.size(); Pos++)
+        {
+            std::string Other(Listed[Pos]);
+            bool HasLetter=false;
+            for (size_t Pos2=0; Pos2<Other.size(); Pos2++)
+            {
+                if (Other[Pos2]>='a' && Other[Pos2]<='z')
+                {
+                    Other[Pos2]-='a'-'A';
+                    HasLetter=true;
+                }
+                else if (Other[Pos2]>='A' && Other[Pos2]<='Z')
+                {
+                    Other[Pos2]+='a'-'A';
+                    HasLetter=true;
+                }
+            }
+            if (!HasLetter || std::binary_search(Listed.begin(), Listed.end(), Other))
+                continue;
+            struct stat Stat;
+            if (!fstatat(Directory, Other.c_str(), &Stat, AT_SYMLINK_NOFOLLOW))
+                Listed_Case=1;
+            else if (errno==ENOENT)
+            {
+                if (fstatat(Directory, Listed[Pos].c_str(), &Stat, AT_SYMLINK_NOFOLLOW))
+                    continue; //Listed name not found anymore (e.g. deleted after the listing), not a test of the case
+                Listed_Case=0;
+            }
+            break;
+        }
+        if (Listed_Case==1)
+        {
+            Listed_Lower.reserve(Listed.size());
+            for (size_t Pos=0; Pos<Listed.size(); Pos++)
+                Listed_Lower.push_back(Sizes_Get_Lower(Listed[Pos]));
+            std::sort(Listed_Lower.begin(), Listed_Lower.end());
+        }
+    }
+    switch (Listed_Case)
+    {
+        case 0 : return true;
+        case 1 : return !std::binary_search(Listed_Lower.begin(), Listed_Lower.end(), Sizes_Get_Lower(std::string(Name, Name_Size)));
+        default: return false;
+    }
+}
+#endif
+
 //---------------------------------------------------------------------------
 std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names)
 {
@@ -1470,9 +1555,10 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names)
         {
             WIN32_FIND_DATAW FindFileData;
             HANDLE hFind=FindFirstFileExW((First.substr(0, Name_Pos)+Name_Begin->substr(0, Name_Begin_Size)+L'*').c_str(), FindExInfoBasic, &FindFileData, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+            std::map<std::wstring, int64u, File_Name_Less> Listed;
+            bool Listed_IsComplete;
             if (hFind!=INVALID_HANDLE_VALUE)
             {
-                std::map<std::wstring, int64u, File_Name_Less> Listed;
                 do
                 {
                     size_t Listed_Size=wcslen(FindFileData.cFileName);
@@ -1480,8 +1566,13 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names)
                         Listed.insert(std::make_pair(std::wstring(FindFileData.cFileName, Listed_Size), (((int64u)FindFileData.nFileSizeHigh)<<32)|FindFileData.nFileSizeLow));
                 }
                 while (FindNextFileW(hFind, &FindFileData));
+                Listed_IsComplete=GetLastError()==ERROR_NO_MORE_FILES;
                 FindClose(hFind);
-
+            }
+            else
+                Listed_IsComplete=GetLastError()==ERROR_FILE_NOT_FOUND; //No file beginning with the names, in an existing directory
+            if (Listed_IsComplete)
+            {
                 for (size_t Pos=0; Pos<Names.size(); Pos++)
                 {
                     if (Names_Listed[Pos].empty())
@@ -1501,13 +1592,71 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names)
         size_t Name_Pos=First.rfind('/');
         Name_Pos=(Name_Pos==std::string::npos)?0:(Name_Pos+1);
         int Directory=open(Name_Pos?First.substr(0, Name_Pos).c_str():".", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+
+        //With many files (e.g. a sequence with missing files), names from one listing of the directory: no status for a name not listed, a call
+        //per name being slow on some file systems (network, WSL drives); the listing is dropped if the directory has many more names or a
+        //non-ASCII name
+        std::vector<std::string> Listed;
+        std::vector<std::string> Listed_Lower; //ASCII lower case, for a directory where the case is ignored
+        bool Listed_IsValid=false;
+        int  Listed_Case=-1; //0: case taken into account, 1: case ignored, 2: unknown
+        if (Directory!=-1 && File_Names.size()>=32)
+        {
+            int Directory_Listed=openat(Directory, ".", O_RDONLY|O_DIRECTORY|O_CLOEXEC); //fdopendir() takes the descriptor
+            DIR* Dir=Directory_Listed!=-1?fdopendir(Directory_Listed):NULL;
+            if (Dir)
+            {
+                size_t Listed_Max=File_Names.size()*4+64;
+                Listed_IsValid=true;
+                for (;;)
+                {
+                    errno=0;
+                    struct dirent* Entry=readdir(Dir);
+                    if (!Entry)
+                    {
+                        if (errno)
+                            Listed_IsValid=false;
+                        break;
+                    }
+                    if (Listed.size()>=Listed_Max)
+                    {
+                        Listed_IsValid=false;
+                        break;
+                    }
+                    const char* Name=Entry->d_name;
+                    while (*Name && (unsigned char)*Name<0x80)
+                        Name++;
+                    if (*Name)
+                    {
+                        Listed_IsValid=false; //A non-ASCII name may be found under an ASCII name (Unicode normalization or case folding)
+                        break;
+                    }
+                    Listed.push_back(Entry->d_name);
+                }
+                closedir(Dir);
+                if (Listed_IsValid)
+                    std::sort(Listed.begin(), Listed.end());
+                else
+                    Listed.clear();
+            }
+            else if (Directory_Listed!=-1)
+                close(Directory_Listed);
+        }
+
         for (size_t Pos=0; Pos<File_Names.size(); Pos++)
         {
             std::string Name=Pos?FileName_To_Native(File_Names[Pos]):First;
             struct stat Stat;
             int Result;
             if (Directory!=-1 && Name.size()>Name_Pos && Name[Name_Pos]!='/' && !Name.compare(0, Name_Pos, First, 0, Name_Pos))
+            {
+                if (Listed_IsValid && Sizes_Get_IsNotListed(Directory, Listed, Listed_Lower, Listed_Case, Name.c_str()+Name_Pos))
+                {
+                    Sizes.push_back(0);
+                    continue;
+                }
                 Result=fstatat(Directory, Name.c_str()+Name_Pos, &Stat, 0);
+            }
             else
                 Result=stat(Name.c_str(), &Stat);
             if (Result && errno==EOVERFLOW)
