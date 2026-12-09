@@ -254,6 +254,8 @@ jobs:
         uses: ./ZenLib/.github/actions/setup-msvc
         with:
           arch: ${{ matrix.vcvarsall }}
+      - name: unzip for the compiler cache
+        uses: ./ZenLib/.github/actions/setup-unzip
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
@@ -381,6 +383,8 @@ jobs:
         uses: actions/checkout@v6
       - name: MSVC environment
         uses: ./.github/actions/setup-msvc
+      - name: unzip for the compiler cache
+        uses: ./.github/actions/setup-unzip
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
