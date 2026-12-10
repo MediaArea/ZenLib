@@ -24,7 +24,7 @@ License:        Zlib
 Group:          System/Libraries
 URL:            http://sourceforge.net/projects/zenlib
 Packager:       MediaArea.net SARL <info@mediaarea.net>
-Source:         %{name_without_0_ending}_%{version}.tar.gz
+Source:         %{name_without_0_ending}_%{version}.tar.xz
 Requires:       glibc
 %if !%{package_with_0_ending}
 Provides:       %{name_without_0_ending}0 = %{version}
@@ -219,7 +219,3 @@ done
 %endif
 
 %changelog
-* Wed Dec 21 2022 MediaArea.net SARL <info@mediaarea.net> - 0.4.41-0
-- See History.txt for more info and real dates
-- Previous packages made by Toni Graffy <toni@links2linux.de>
-- Fedora style made by Vasiliy N. Glazov <vascom2@gmail.com>
