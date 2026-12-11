@@ -427,7 +427,7 @@ libzen.so.0 libzen0v5 #MINVER#
  (c++)"ZenLib::Ztring::~Ztring()@Base" 0.4.23
  (optional|c++|regex)"^__gnu_cxx::" 0.4.23
  (optional|c++|regex)"^std::" 0.4.23
- (optional|c++|regex)"^(void|ZenLib::ZtringList\*|ZenLib::Ztring\*|bool|wchar_t\*) std::" 0.4.23
+ (optional|c++|regex)"^[^(]+ std::" 0.4.23
  (optional|c++|regex)"^ZenLib::Ztring::ToZtring" 0.4.23
  (optional|c++)"ZenLib::Format::Http::Cookie::~Cookie()@Base" 0.4.23
  (optional|c++)"ZenLib::Ztring::From_Number(unsigned long, unsigned char)@Base" 0.4.23
