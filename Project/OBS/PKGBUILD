@@ -11,8 +11,8 @@ url="http://mediaarea.net"
 license=('BSD')
 depends=('gcc-libs')
 makedepends=('libtool' 'automake' 'autoconf')
-source=(${pkgname}_${pkgver}.orig.tar.xz)
-md5sums=('00000000000000000000000000000000')
+source=(${pkgname}_${pkgver}.tar.xz)
+sha256sums=('SKIP')
 
 build() {
   cd $srcdir/ZenLib/Project/GNU/Library
@@ -33,4 +33,3 @@ package() {
   done
   install -D -m 644 $srcdir/ZenLib/License.txt $pkgdir/usr/share/licenses/libzen/License.txt
 }
-
