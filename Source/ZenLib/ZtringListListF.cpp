@@ -117,8 +117,9 @@ bool ZtringListListF::CSV_Charger ()
     if (!F.Open(Name))
         return false;
 
-    int8u* Buffer=new int8u[(size_t)F.Size_Get()+1];
-    size_t BytesCount=F.Read(Buffer, (size_t)F.Size_Get());
+    size_t Size=(size_t)F.Size_Get();
+    int8u* Buffer=new int8u[Size+1];
+    size_t BytesCount=F.Read(Buffer, Size);
     F.Close();
     if (BytesCount==Error)
     {
