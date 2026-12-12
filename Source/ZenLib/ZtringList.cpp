@@ -51,6 +51,7 @@ ZtringList::ZtringList(const ZtringList &Source)
 {
     Separator[0]=Source.Separator[0];
     Quote=Source.Quote;
+    Max[0]=Source.Max[0];
 
     reserve(Source.size());
     for (intu Pos=0; Pos<Source.size(); Pos++)
@@ -76,6 +77,9 @@ ZtringList::ZtringList (const Char *Source)
 #ifdef _UNICODE
 ZtringList::ZtringList (const char* S)
 {
+    Separator[0]=__T(";");
+    Quote=__T("\"");
+    Max[0]=Error;
     Write(Ztring(S));
 }
 #endif
