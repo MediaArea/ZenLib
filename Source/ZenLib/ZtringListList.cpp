@@ -631,6 +631,10 @@ Ztring::size_type ZtringListList::Find_Filled (size_type Pos1, size_type Pos0) c
 
 Ztring::size_type ZtringListList::Find (const Ztring &ToFind, size_type Pos1, size_type Pos0, const Ztring &Comparator, ztring_t Options) const
 {
+    //Same texts, without the generic comparison for each line (it compares numbers only if both texts are numbers)
+    if ((Options&Ztring_CaseSensitive) && Comparator==__T("==") && !ToFind.IsNumber())
+        return Find(ToFind, Pos1, Pos0);
+
     while (    Pos0<size()
        && (    Pos1>=at(Pos0).size()
             || !at(Pos0).at(Pos1).Compare(ToFind, Comparator, Options)))
