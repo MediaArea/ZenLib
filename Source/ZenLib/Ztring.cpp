@@ -344,6 +344,106 @@ Ztring& Ztring::From_Unicode (const wchar_t *S, size_type Start, size_type Lengt
     return *this;
 }
 
+#if !defined(ZENLIB_USEWX) && defined(_UNICODE)
+//Decodes Length bytes of UTF-8 after the content of ToReturn, false if a character is not valid
+static bool From_UTF8_Decode(tstring &ToReturn, const int8u* Z, size_t Length)
+{
+    //Characters are decoded in a small buffer then copied, the string is not filled before
+    ToReturn.reserve(ToReturn.size()+Length); //Never more characters than bytes
+    const size_t Chunk_Size=1024;
+    wchar_t Chunk[Chunk_Size];
+    wchar_t* D=Chunk;
+    const wchar_t* D_Full=Chunk+Chunk_Size-8; //Room for 8 characters
+    const int8u* End=Z+Length;
+    while (Z<End)
+    {
+        if (D>D_Full)
+        {
+            ToReturn.append(Chunk, D-Chunk);
+            D=Chunk;
+        }
+
+        //8 bytes at once if they are ASCII
+        if (End-Z>=8)
+        {
+            int64u Bytes;
+            memcpy(&Bytes, Z, 8);
+            if (!(Bytes&0x8080808080808080ULL))
+            {
+                D[0]=(wchar_t)Z[0];
+                D[1]=(wchar_t)Z[1];
+                D[2]=(wchar_t)Z[2];
+                D[3]=(wchar_t)Z[3];
+                D[4]=(wchar_t)Z[4];
+                D[5]=(wchar_t)Z[5];
+                D[6]=(wchar_t)Z[6];
+                D[7]=(wchar_t)Z[7];
+                D+=8;
+                Z+=8;
+                continue;
+            }
+        }
+
+        //1 byte
+        if (*Z<0x80)
+        {
+            *D++=(wchar_t)*Z++;
+            continue;
+        }
+
+        //2 bytes
+        if ((*Z&0xE0)==0xC0)
+        {
+            if (End-Z<2 || (Z[1]&0xC0)!=0x80)
+                return false;
+            *D++=(wchar_t)((((wchar_t)(Z[0]&0x1F))<<6)|(Z[1]&0x3F));
+            Z+=2;
+            continue;
+        }
+
+        //3 bytes
+        if ((*Z&0xF0)==0xE0)
+        {
+            if (End-Z<3 || (Z[1]&0xC0)!=0x80 || (Z[2]&0xC0)!=0x80)
+                return false;
+            *D++=(wchar_t)((((wchar_t)(Z[0]&0x0F))<<12)|((Z[1]&0x3F)<<6)|(Z[2]&0x3F));
+            Z+=3;
+            continue;
+        }
+
+        //4 bytes
+        if ((*Z&0xF8)==0xF0)
+        {
+            if (End-Z<4 || (Z[1]&0xC0)!=0x80 || (Z[2]&0xC0)!=0x80 || (Z[3]&0xC0)!=0x80)
+                return false;
+            int32u Value=((((int32u)(Z[0]&0x0F))<<18)|((Z[1]&0x3F)<<12)|((Z[2]&0x3F)<<6)|(Z[3]&0x3F));
+            if (Value>0x10FFFF)
+                Value=0xFFFD; //Not a character, as without Unicode
+            #if defined(_MSC_VER)
+                #pragma warning(push)
+                #pragma warning(disable:4127)
+            #endif //defined(_MSC_VER)
+            if (sizeof(wchar_t) == 2 && Value>=0x10000)
+            #if defined(_MSC_VER)
+                #pragma warning(pop)
+            #endif //defined(_MSC_VER)
+            {
+                *D++=(wchar_t)(0xD800|((Value-0x10000)>>10));
+                *D++=(wchar_t)(0xDC00|(Value&0x3FF));
+            }
+            else
+                *D++=(wchar_t)Value; //Also an overlong sequence, as with 2 or 3 bytes
+            Z+=4;
+            continue;
+        }
+
+        return false;
+    }
+    ToReturn.append(Chunk, D-Chunk);
+    return true;
+}
+#endif //!defined(ZENLIB_USEWX) && defined(_UNICODE)
+
 Ztring& Ztring::From_UTF8 (const char* S)
 {
     if (S==NULL)
@@ -361,79 +461,9 @@ Ztring& Ztring::From_UTF8 (const char* S)
         #ifdef _UNICODE
             // Don't use MultiByteToWideChar(), some characters are not well decoded
             clear();
-            const int8u* Z=(const int8u*)S;
-            while (*Z) //0 is end
-            {
-                //1 byte
-                if (*Z<0x80)
-                {
-                    operator += ((wchar_t)(*Z));
-                    Z++;
-                }
-                //2 bytes
-                else if ((*Z&0xE0)==0xC0)
-                {
-                    if ((*(Z+1)&0xC0)==0x80)
-                    {
-                        operator += ((((wchar_t)(*Z&0x1F))<<6)|(*(Z+1)&0x3F));
-                        Z+=2;
-                    }
-                    else
-                    {
-                        clear();
-                        return *this; //Bad character
-                    }
-                }
-                //3 bytes
-                else if ((*Z&0xF0)==0xE0)
-                {
-                    if ((*(Z+1)&0xC0)==0x80 && (*(Z+2)&0xC0)==0x80)
-                    {
-                        operator += ((((wchar_t)(*Z&0x0F))<<12)|((*(Z+1)&0x3F)<<6)|(*(Z+2)&0x3F));
-                        Z+=3;
-                    }
-                    else
-                    {
-                        clear();
-                        return *this; //Bad character
-                    }
-                }
-                //4 bytes
-                else if ((*Z&0xF8)==0xF0)
-                {
-                    if ((*(Z+1)&0xC0)==0x80 && (*(Z+2)&0xC0)==0x80 && (*(Z+3)&0xC0)==0x80)
-                    {
-                        int32u Value = ((((int32u)(*Z&0x0F))<<18)|((*(Z+1)&0x3F)<<12)|((*(Z+2)&0x3F)<<6)|(*(Z+3)&0x3F));
-                        if (Value>0x10FFFF)
-                            Value=0xFFFD; //Not a character, as without Unicode
-                        #if defined(_MSC_VER)
-                            #pragma warning(push)
-                            #pragma warning(disable:4127)
-                        #endif //defined(_MSC_VER)
-                        if (sizeof(wchar_t) == 2 && Value>=0x10000)
-                        #if defined(_MSC_VER)
-                            #pragma warning(pop)
-                        #endif //defined(_MSC_VER)
-                        {
-                            operator += ((wchar_t)(0xD800|((Value-0x10000)>>10)));
-                            operator += ((wchar_t)(0xDC00|(Value&0x3FF)));
-                        }
-                        else
-                            operator += ((wchar_t)Value); //Also an overlong sequence, as with 2 or 3 bytes
-                        Z+=4;
-                    }
-                    else
-                    {
-                        clear();
-                        return *this; //Bad character
-                    }
-                }
-                else
-                {
-                    clear();
-                    return *this; //Bad character
-                }
-            }
+            size_t Length=strlen(S);
+            if (Length && !From_UTF8_Decode(*this, (const int8u*)S, Length))
+                clear(); //Bad character
         #else
             //Text is UTF-8 without Unicode, it must be valid as it is the way to detect another encoding, with the sequences accepted with
             //Unicode: a UTF-16 surrogate is kept as it is (e.g. the 3 bytes of a byte kept, see From_Unicode(), in a std::string made
@@ -508,12 +538,22 @@ Ztring& Ztring::From_UTF8 (const char* S, size_type Start, size_type Length)
 
     if (Length==Error)
         Length=strlen(S+Start);
-    char* Temp=new char[Length+1];
-    strncpy (Temp, S+Start, Length);
-    Temp[Length]='\0';
+    #if !defined(ZENLIB_USEWX) && defined(_UNICODE)
+        //Decoded in place, up to the first zero byte as with a copy of the text
+        const void* Zero=memchr(S+Start, '\0', Length);
+        if (Zero)
+            Length=(const char*)Zero-(S+Start);
+        clear();
+        if (Length && !From_UTF8_Decode(*this, (const int8u*)S+Start, Length))
+            clear(); //Bad character
+    #else //!defined(ZENLIB_USEWX) && defined(_UNICODE)
+        char* Temp=new char[Length+1];
+        strncpy (Temp, S+Start, Length);
+        Temp[Length]='\0';
 
-    From_UTF8(Temp);
-    delete[] Temp; //Temp=NULL;
+        From_UTF8(Temp);
+        delete[] Temp; //Temp=NULL;
+    #endif //!defined(ZENLIB_USEWX) && defined(_UNICODE)
     return *this;
 }
 
