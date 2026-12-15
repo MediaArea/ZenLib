@@ -292,6 +292,8 @@ bool ZtringListListF::CFG_Sauvegarder ()
         Propriete=Read(Pos, 0);
         Valeur=Read(Pos, 1);
         Commentaire=Read(Pos, 2);
+        if (Valeur.find(__T(';'))!=Error && Valeur[0]!=__T('"')) //";" is the separator of the comment, the value would be cut during the load
+            Valeur.Quote();
         if (Propriete!=Ztring())
         {
             ToWrite+=Propriete+__T(" = ");
