@@ -459,6 +459,10 @@ ZtringList Dir::GetAllFileNames(const Ztring &Dir_Name_, dirlist_t Options)
                         Ztring File_Name=FileName_From_Native(globbuf.gl_pathv[Pos]);
                         if (File_Name.empty() || FileName_To_Native(File_Name)!=globbuf.gl_pathv[Pos])
                             continue;
+                        size_t Name_Pos=File_Name.rfind(__T('/'));
+                        Name_Pos=(Name_Pos==Ztring::npos)?0:(Name_Pos+1);
+                        if (File_Name[Name_Pos]==__T('.') && (!(Options&Include_Hidden) || !File_Name.compare(Name_Pos, Ztring::npos, __T(".")) || !File_Name.compare(Name_Pos, Ztring::npos, __T(".."))))
+                            continue; //As the other branches: a pattern starting with "." also matches "." and "..", the directory and its parent, which would be listed again
                         if (Exists(File_Name))
                         {
                             if (Options&Include_Dirs)
