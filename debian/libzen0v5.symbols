@@ -401,6 +401,7 @@ libzen.so.0 libzen0v5 #MINVER#
  (c++)"ZenLib::ZtringList::ZtringList(wchar_t const*)@Base" 0.4.23
  (c++)"ZenLib::ZtringList::ZtringList(ZenLib::Ztring const&)@Base" 0.4.23
  (c++)"ZenLib::ZtringList::ZtringList(ZenLib::ZtringList const&)@Base" 0.4.23
+ (c++)"ZenLib::ZtringList::ZtringList(ZenLib::ZtringList&&)@Base" 0.4.42
  (c++)"ZenLib::Ztring::MakeLowerCase()@Base" 0.4.23
  (c++)"ZenLib::Ztring::MakeUpperCase()@Base" 0.4.23
  (c++)"ZenLib::Ztring::Quote(wchar_t)@Base" 0.4.23
