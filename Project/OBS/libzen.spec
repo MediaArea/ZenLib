@@ -1,7 +1,7 @@
-%global libzen_version            0.4.41
+%global libzen_version            0.4.42
 %global libzen_version_major      0
 %global libzen_version_minor      4
-%global libzen_version_release    41
+%global libzen_version_release    42
 
 %if 0%{?fedora} || 0%{?rhel}
 %global package_with_0_ending 0
