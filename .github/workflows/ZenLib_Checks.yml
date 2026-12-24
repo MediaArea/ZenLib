@@ -35,9 +35,10 @@ jobs:
             CXXFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -DZENLIB_ICONV -DZENLIB_FILENAME_UTF8
             LDFLAGS: -fsanitize=address,undefined
             no_cmake: true
-          - name: macOS
-            os: macos-latest
-            unicode: 'yes no'
+          # macOS jobs disabled: not enough macOS runners at GitHub (uncomment for enabling them again)
+          # - name: macOS
+          #   os: macos-latest
+          #   unicode: 'yes no'
       fail-fast: false
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
