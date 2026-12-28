@@ -42,6 +42,10 @@
             #ifndef O_CLOEXEC
                 #define O_CLOEXEC 0
             #endif
+            //openat(), fstatat() and fdopendir(): not before macOS 10.10 (SDK or minimum version of the system)
+            #if defined(AT_FDCWD) && defined(AT_SYMLINK_NOFOLLOW) && !(defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__<101000)
+                #define ZENLIB_OPENAT
+            #endif
             #if defined(LINUX)
                 #include <features.h>
                 #if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
@@ -1446,7 +1450,7 @@ static bool Sizes_Get_IsNotFound(const std::wstring& Name)
 }
 #endif
 
-#if !defined(ZENLIB_USEWX) && defined(ZENLIB_STANDARD) && !defined(WINDOWS)
+#if !defined(ZENLIB_USEWX) && defined(ZENLIB_STANDARD) && !defined(WINDOWS) && defined(ZENLIB_OPENAT)
 //---------------------------------------------------------------------------
 //ASCII lower case of a name
 static std::string Sizes_Get_Lower(const std::string& Name)
@@ -1628,6 +1632,7 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names, std::
             }
         }
     #elif !defined(ZENLIB_USEWX) && defined(ZENLIB_STANDARD) && !defined(WINDOWS)
+        #ifdef ZENLIB_OPENAT
         //Status of each file from its name relative to the directory opened once, quicker than from the full path (parsed again for each file)
         std::string First=FileName_To_Native(File_Names[0]);
         size_t Name_Pos=First.rfind('/');
@@ -1683,12 +1688,14 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names, std::
             else if (Directory_Listed!=-1)
                 close(Directory_Listed);
         }
+        #endif //ZENLIB_OPENAT
 
         for (size_t Pos=0; Pos<File_Names.size(); Pos++)
         {
-            std::string Name=Pos?FileName_To_Native(File_Names[Pos]):First;
             struct stat Stat;
             int Result;
+            #ifdef ZENLIB_OPENAT
+            std::string Name=Pos?FileName_To_Native(File_Names[Pos]):First;
             if (Directory!=-1 && Name.size()>Name_Pos && Name[Name_Pos]!='/' && !Name.compare(0, Name_Pos, First, 0, Name_Pos))
             {
                 if (Listed_IsValid && Sizes_Get_IsNotListed(Directory, Listed, Listed_Lower, Listed_Case, Name.c_str()+Name_Pos))
@@ -1702,6 +1709,9 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names, std::
             }
             else
                 Result=stat(Name.c_str(), &Stat);
+            #else //ZENLIB_OPENAT
+            Result=stat(FileName_To_Native(File_Names[Pos]).c_str(), &Stat);
+            #endif //ZENLIB_OPENAT
             if (Result && errno==EOVERFLOW)
                 Sizes.push_back(Size_Get(File_Names[Pos])); //Status not representable (e.g. 32-bit time or size), size from the file
             else
@@ -1711,8 +1721,10 @@ std::vector<int64u> File::Sizes_Get(const std::vector<Ztring> &File_Names, std::
                 Sizes.push_back((!Result && S_ISREG(Stat.st_mode))?((int64u)Stat.st_size):0);
             }
         }
+        #ifdef ZENLIB_OPENAT
         if (Directory!=-1)
             close(Directory);
+        #endif //ZENLIB_OPENAT
         return Sizes;
     #endif
 
