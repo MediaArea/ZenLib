@@ -2133,53 +2133,63 @@ Ztring& Ztring::Date_From_Seconds_1970 (const int32s Value)
     return Date_From_Seconds_1970((int64s)Value);
 }
 
+//gmtime() of the C library refuses dates before 1970 or after 3000 on Windows
+static bool Gmt_From_Seconds_1970 (const int64s Value, tm& Gmt)
+{
+    int64s Days=Value/86400;
+    int32s Seconds=(int32s)(Value%86400);
+    if (Seconds<0)
+    {
+        Seconds+=86400;
+        Days--;
+    }
+
+    //Years starting in March, so the leap day is the last day of the year, in cycles of 400 years
+    Days+=719468; //From 0000-03-01 to 1970-01-01
+    int64s Cycle=(Days<0?(Days-146096):Days)/146097;
+    int32s Day=(int32s)(Days-Cycle*146097);
+    int32s Year=(Day-Day/1460+Day/36524-Day/146096)/365;
+    Day-=Year*365+Year/4-Year/100;
+    int32s Month=(Day*5+2)/153;
+    Day-=(Month*153+2)/5;
+    int64s Year_Since1900=Cycle*400+Year+(Month>=10)-1900;
+    if (Year_Since1900!=(int32s)Year_Since1900)
+        return false; //Same limit as with a 64-bit time_t
+
+    Gmt.tm_year=(int)Year_Since1900;
+    Gmt.tm_mon=Month<10?(Month+2):(Month-10);
+    Gmt.tm_mday=Day+1;
+    Gmt.tm_hour=Seconds/3600;
+    Gmt.tm_min=Seconds/60%60;
+    Gmt.tm_sec=Seconds%60;
+    return true;
+}
+
 Ztring& Ztring::Date_From_Seconds_1970 (const int64s Value)
 {
-    time_t Time=(time_t)Value;
-    #if defined(_WIN32)
-        #if _CRT_USE_CONFORMING_ANNEX_K_TIME || (__STDC_WANT_LIB_EXT1__ && defined(__STDC_LIB_EXT1__))
-        // C11 standard version on MSVC or other compilers
-        tm Gmt_Temp;
-        tm* Gmt = gmtime_s(&Time, &Gmt_Temp);
-        #else
-        // MSVC and MinGW-w64 argument order and return value differs from C11 standard
-        tm Gmt_Temp;
-        errno_t gmtime_s_Result = gmtime_s(&Gmt_Temp, &Time);
-        tm* Gmt = gmtime_s_Result ? nullptr : &Gmt_Temp;
-        #endif
-    #elif defined(HAVE_GMTIME_R)
-        // POSIX or C23
-        tm Gmt_Temp;
-        tm *Gmt = gmtime_r(&Time, &Gmt_Temp);
-    #else
-        // Fallback: not thread-safe, but prevents compile errors
-        #ifdef __GNUC__
-        #warning "This version of ZenLib is not thread safe"
-        #endif
-        tm *Gmt = gmtime(&Time);
-    #endif
-    if (!Gmt)
+    tm Gmt;
+    if (!Gmt_From_Seconds_1970(Value, Gmt))
     {
         clear();
         return *this;
     }
     Ztring DateT;
     Ztring Date=__T("UTC ");
-    Date+=Ztring::ToZtring(((int64s)Gmt->tm_year)+1900);
+    Date+=Ztring::ToZtring(((int64s)Gmt.tm_year)+1900);
     Date+=__T("-");
-    DateT.From_Number(Gmt->tm_mon+1); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt->tm_mon+1);}
+    DateT.From_Number(Gmt.tm_mon+1); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt.tm_mon+1);}
     Date+=DateT;
     Date+=__T("-");
-    DateT.From_Number(Gmt->tm_mday); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt->tm_mday);}
+    DateT.From_Number(Gmt.tm_mday); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt.tm_mday);}
     Date+=DateT;
     Date+=__T(" ");
-    DateT.From_Number(Gmt->tm_hour); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt->tm_hour);}
+    DateT.From_Number(Gmt.tm_hour); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt.tm_hour);}
     Date+=DateT;
     Date+=__T(":");
-    DateT=Ztring::ToZtring(Gmt->tm_min); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt->tm_min);}
+    DateT=Ztring::ToZtring(Gmt.tm_min); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt.tm_min);}
     Date+=DateT;
     Date+=__T(":");
-    DateT.From_Number(Gmt->tm_sec); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt->tm_sec);}
+    DateT.From_Number(Gmt.tm_sec); if (DateT.size()<2){DateT=Ztring(__T("0"))+Ztring::ToZtring(Gmt.tm_sec);}
     Date+=DateT;
     assign (Date.c_str());
     return *this;
