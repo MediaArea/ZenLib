@@ -152,10 +152,15 @@ if(LARGE_FILES)
   target_compile_definitions(zen PUBLIC ${LARGE_FILES_DEFINITIONS})
 endif()
 
-include(CheckTypeSize)
-check_type_size(size_t SIZE_T_SIZE)
-check_type_size(long LONG_SIZE)
-if((LONG_SIZE GREATER 4) AND (SIZE_T_SIZE EQUAL LONG_SIZE))
+# Fails if size_t is int32u or int64u
+include(CheckCXXSourceCompiles)
+check_cxx_source_compiles("
+  #include <cstddef>
+  void foo(unsigned int) {}
+  void foo(unsigned long long) {}
+  void foo(std::size_t) {}
+  int main() {foo(std::size_t(0)); return 0;}" SIZE_T_IS_LONG)
+if(SIZE_T_IS_LONG)
   target_compile_definitions(zen PUBLIC SIZE_T_IS_LONG)
 endif()
 
